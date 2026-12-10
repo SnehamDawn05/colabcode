@@ -10,6 +10,7 @@ import { StdinPanel } from "@/components/StdinPanel";
 import { ChatPanel } from "@/components/ChatPanel";
 import { ShareWorkspaceModal } from "@/components/ShareWorkspaceModal";
 import { runCode, isLanguageSupported, type RunResult } from "@/lib/judge0";
+import { getRealtimeUrl } from "@/lib/realtime";
 import type * as Monaco from "monaco-editor";
 
 interface File {
@@ -142,24 +143,33 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (!workspaceId) return;
 
-    const realtimeUrl = process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:3001";
-    const socket: Socket = io(realtimeUrl, {
-      withCredentials: true,
-      transports: ["websocket", "polling"],
-    });
-    socketRef.current = socket;
+    let isCancelled = false;
+    let socket: Socket | null = null;
 
-    socket.on("connect", () => {
-      setIsConnected(true);
-      socket.emit("join_workspace", workspaceId);
-    });
+    getRealtimeUrl().then((realtimeUrl) => {
+      if (isCancelled) return;
 
-    socket.on("disconnect", () => {
-      setIsConnected(false);
-    });
+      socket = io(realtimeUrl, {
+        withCredentials: true,
+        transports: ["websocket", "polling"],
+      });
+      socketRef.current = socket;
 
-    // Handle remote file changes (live typing / content updates)
-    socket.on("file_change", (data: { fileId: string; content: string }) => {
+      socket.on("connect", () => {
+        setIsConnected(true);
+        socket?.emit("join_workspace", workspaceId);
+      });
+
+      socket.on("disconnect", () => {
+        setIsConnected(false);
+      });
+
+      socket.on("connect_error", (err) => {
+        console.error("Realtime connection error:", err.message);
+      });
+
+      // Handle remote file changes (live typing / content updates)
+      socket.on("file_change", (data: { fileId: string; content: string }) => {
       const { fileId, content } = data;
       if (!fileId) return;
 
@@ -346,11 +356,16 @@ export default function WorkspacePage() {
         return nextTabs;
       });
     });
+    });
 
     return () => {
-      socket.emit("leave_workspace", workspaceId);
-      socket.disconnect();
+      isCancelled = true;
+      if (socket) {
+        socket.emit("leave_workspace", workspaceId);
+        socket.disconnect();
+      }
       socketRef.current = null;
+      setIsConnected(false);
     };
   }, [workspaceId]);
 

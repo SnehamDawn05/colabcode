@@ -28,6 +28,12 @@ RUN pnpm --filter @colab-code/db build
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
+# Build-time public URLs (optional; runtime /api/realtime-config also resolves NEXT_PUBLIC_REALTIME_URL)
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_REALTIME_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_REALTIME_URL=$NEXT_PUBLIC_REALTIME_URL
+
 # Build web application
 RUN pnpm --filter @colab-code/web build
 

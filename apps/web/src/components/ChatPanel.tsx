@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { io, type Socket } from "socket.io-client";
 import { useSession } from "@/lib/auth-client";
+import { getRealtimeUrl } from "@/lib/realtime";
 
 interface ChatMessage {
   id: string;
@@ -64,27 +65,36 @@ export function ChatPanel({ workspaceId, isOpen, onClose }: ChatPanelProps) {
   useEffect(() => {
     if (!isOpen) return;
 
-    const realtimeUrl = process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:3001";
-    const socket = io(realtimeUrl, {
-      withCredentials: true,
-      transports: ["websocket", "polling"],
-    });
-    socketRef.current = socket;
+    let isCancelled = false;
+    let socket: Socket | null = null;
 
-    socket.on("connect", () => {
-      socket.emit("join_workspace", workspaceId);
-    });
+    getRealtimeUrl().then((realtimeUrl) => {
+      if (isCancelled) return;
 
-    socket.on("chat_message", (message: ChatMessage) => {
-      setMessages((prev) => {
-        // Prevent duplicates if we already added it locally
-        if (prev.some((m) => m.id === message.id)) return prev;
-        return [...prev, message];
+      socket = io(realtimeUrl, {
+        withCredentials: true,
+        transports: ["websocket", "polling"],
+      });
+      socketRef.current = socket;
+
+      socket.on("connect", () => {
+        socket?.emit("join_workspace", workspaceId);
+      });
+
+      socket.on("chat_message", (message: ChatMessage) => {
+        setMessages((prev) => {
+          // Prevent duplicates if we already added it locally
+          if (prev.some((m) => m.id === message.id)) return prev;
+          return [...prev, message];
+        });
       });
     });
 
     return () => {
-      socket.disconnect();
+      isCancelled = true;
+      if (socket) {
+        socket.disconnect();
+      }
       socketRef.current = null;
     };
   }, [isOpen, workspaceId]);

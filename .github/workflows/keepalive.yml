@@ -1,0 +1,25 @@
+name: Render Keepalive Healthcheck
+
+on:
+  schedule:
+    # Ping every 14 minutes to prevent Render free tier from spinning down (15-min idle timeout)
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Web Service
+        run: |
+          WEB_URL="${{ vars.WEB_URL || 'https://colab-code-web.onrender.com' }}"
+          echo "Pinging ${WEB_URL}/api/health..."
+          curl -fsS --max-time 30 --retry 2 --retry-delay 5 "${WEB_URL}/api/health"
+          echo ""
+
+      - name: Ping Realtime Service
+        run: |
+          REALTIME_URL="${{ vars.REALTIME_URL || 'https://colab-code-realtime.onrender.com' }}"
+          echo "Pinging ${REALTIME_URL}/health..."
+          curl -fsS --max-time 30 --retry 2 --retry-delay 5 "${REALTIME_URL}/health"
+          echo ""

@@ -1,3 +1,4 @@
+import { createServer } from "http";
 import { Server } from "socket.io";
 import dotenv from "dotenv";
 
@@ -6,7 +7,30 @@ dotenv.config();
 // Render injects PORT; fall back to REALTIME_PORT for local dev, then 3001
 const PORT = parseInt(process.env.PORT || process.env.REALTIME_PORT || "3001", 10);
 
-const io = new Server(PORT, {
+const httpServer = createServer((req, res) => {
+  if (req.method === "GET" && (req.url === "/health" || req.url === "/")) {
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        service: "realtime",
+        timestamp: new Date().toISOString(),
+      })
+    );
+    return;
+  }
+
+  // Let Socket.IO handle /socket.io/* requests; return 404 for anything else
+  if (!req.url?.startsWith("/socket.io")) {
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Not found" }));
+  }
+});
+
+const io = new Server(httpServer, {
   cors: {
     origin: (origin, callback) => {
       if (!origin || process.env.NODE_ENV !== "production") {
@@ -153,4 +177,6 @@ io.on("connection", (socket) => {
   });
 });
 
-console.log(`Real-time server running on port ${PORT}`);
+httpServer.listen(PORT, () => {
+  console.log(`Real-time server running on port ${PORT}`);
+});

@@ -179,4 +179,27 @@ io.on("connection", (socket) => {
 
 httpServer.listen(PORT, () => {
   console.log(`Real-time server running on port ${PORT}`);
+
+  // In production (e.g. Render), ping public health endpoints every 10 minutes
+  // to prevent idle spin-down without relying on external cron jobs.
+  if (process.env.NODE_ENV === "production") {
+    const realtimeBaseUrl = (
+      process.env.RENDER_EXTERNAL_URL || "https://colab-code-realtime.onrender.com"
+    ).replace(/\/+$/, "");
+    const webBaseUrl = (
+      process.env.NEXT_PUBLIC_API_URL || "https://colab-code-web.onrender.com"
+    ).replace(/\/+$/, "");
+
+    const pingServices = async () => {
+      for (const url of [`${realtimeBaseUrl}/health`, `${webBaseUrl}/api/health`]) {
+        try {
+          await fetch(url, { signal: AbortSignal.timeout(15000) });
+        } catch (err) {
+          console.warn(`Keepalive ping failed for ${url}:`, err);
+        }
+      }
+    };
+
+    setInterval(pingServices, 10 * 60 * 1000).unref();
+  }
 });

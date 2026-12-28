@@ -36,9 +36,6 @@ const nextConfig = {
     ? { output: "standalone" }
     : {}),
   reactStrictMode: true,
-  experimental: {
-    instrumentationHook: true,
-  },
   eslint: {
     // Linting is handled separately; don't fail production builds on lint errors
     ignoreDuringBuilds: true,

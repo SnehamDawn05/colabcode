@@ -2,16 +2,23 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { PrismaClient } from "@colab-code/db";
 
+const authSecret = process.env.AUTH_SECRET || process.env.BETTER_AUTH_SECRET;
+if (
+  process.env.NEXT_PHASE !== "phase-production-build" &&
+  (!authSecret || authSecret.length < 32)
+) {
+  throw new Error(
+    "AUTH_SECRET (or BETTER_AUTH_SECRET) must be set and at least 32 characters long."
+  );
+}
+
 const prisma = new PrismaClient();
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
-  secret:
-    process.env.AUTH_SECRET ||
-    process.env.BETTER_AUTH_SECRET ||
-    "colab-code-super-secret-key-32-characters-minimum-for-better-auth",
+  secret: authSecret,
   baseURL:
     process.env.BETTER_AUTH_URL ||
     process.env.NEXT_PUBLIC_API_URL ||

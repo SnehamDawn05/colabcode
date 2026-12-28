@@ -4,6 +4,10 @@ import { hashPassword } from "better-auth/crypto";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.ALLOW_SEED !== "true") {
+    throw new Error("Seeding deletes all data. Set ALLOW_SEED=true to run it.");
+  }
+
   console.log("🌱 Seeding database...");
 
   // Clear existing data

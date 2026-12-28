@@ -52,6 +52,8 @@ services:
       REALTIME_PORT: "3001"
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-colab_code}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      REALTIME_AUTH_SECRET: ${REALTIME_AUTH_SECRET:?REALTIME_AUTH_SECRET is required}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
     depends_on:
       postgres:
@@ -78,8 +80,9 @@ services:
       PORT: "3000"
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-colab_code}?schema=public
-      AUTH_SECRET: ${AUTH_SECRET:-colab-code-super-secret-key-32-characters-minimum}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-colab-code-super-secret-key-32-characters-minimum}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      REALTIME_AUTH_SECRET: ${REALTIME_AUTH_SECRET:?REALTIME_AUTH_SECRET is required}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
       NEXT_PUBLIC_REALTIME_URL: ${NEXT_PUBLIC_REALTIME_URL:-http://localhost:3001}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

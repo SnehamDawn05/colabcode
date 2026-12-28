@@ -129,6 +129,7 @@ export default function WorkspacePage() {
 
   // Real-time synchronization state & refs
   const [isConnected, setIsConnected] = useState(false);
+  const [userRole, setUserRole] = useState<"OWNER" | "EDITOR" | "VIEWER" | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const activeFileIdRef = useRef<string | null>(activeFileId);
   const isApplyingRemoteUpdateRef = useRef<boolean>(false);
@@ -152,12 +153,41 @@ export default function WorkspacePage() {
       socket = io(realtimeUrl, {
         withCredentials: true,
         transports: ["websocket", "polling"],
+        auth: (cb) => {
+          fetch(`/api/workspaces/${workspaceId}/realtime-token`, {
+            cache: "no-store",
+          })
+            .then(async (res) => {
+              if (!res.ok) {
+                throw new Error(`Failed to fetch realtime token (${res.status})`);
+              }
+              const data = await res.json();
+              if (!isCancelled && data.role) {
+                setUserRole(data.role);
+              }
+              cb({ token: data.token });
+            })
+            .catch((err) => {
+              console.error("Realtime token fetch failed:", err);
+              cb({ token: "" });
+            });
+        },
       });
       socketRef.current = socket;
 
       socket.on("connect", () => {
         setIsConnected(true);
-        socket?.emit("join_workspace", workspaceId);
+      });
+
+      socket.on("role_updated", (data: { role?: "OWNER" | "EDITOR" | "VIEWER" }) => {
+        if (data?.role) {
+          setUserRole(data.role);
+        }
+      });
+
+      socket.on("auth_error", (data: { error?: string }) => {
+        console.error("Realtime auth error:", data?.error || "Unauthorized");
+        setIsConnected(false);
       });
 
       socket.on("disconnect", () => {
@@ -1424,7 +1454,7 @@ export default function WorkspacePage() {
                   value={activeFile.content}
                   language={activeFile.language}
                   theme="vs-dark"
-                  readOnly={false}
+                  readOnly={userRole === "VIEWER"}
                   onChange={handleEditorChange}
                   onEditorMount={(editor) => {
                     monacoEditorRef.current = editor;

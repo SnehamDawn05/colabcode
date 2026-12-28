@@ -74,12 +74,24 @@ export function ChatPanel({ workspaceId, isOpen, onClose }: ChatPanelProps) {
       socket = io(realtimeUrl, {
         withCredentials: true,
         transports: ["websocket", "polling"],
+        auth: (cb) => {
+          fetch(`/api/workspaces/${workspaceId}/realtime-token`, {
+            cache: "no-store",
+          })
+            .then(async (res) => {
+              if (!res.ok) {
+                throw new Error(`Failed to fetch realtime token (${res.status})`);
+              }
+              const data = await res.json();
+              cb({ token: data.token });
+            })
+            .catch((err) => {
+              console.error("Chat realtime token fetch failed:", err);
+              cb({ token: "" });
+            });
+        },
       });
       socketRef.current = socket;
-
-      socket.on("connect", () => {
-        socket?.emit("join_workspace", workspaceId);
-      });
 
       socket.on("chat_message", (message: ChatMessage) => {
         setMessages((prev) => {

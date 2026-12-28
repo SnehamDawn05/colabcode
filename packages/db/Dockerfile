@@ -23,4 +23,4 @@ RUN pnpm --filter @colab-code/db generate
 
 WORKDIR /app/packages/db
 
-CMD ["sh", "-c", "pnpm db:push --accept-data-loss && pnpm db:seed"]
+CMD ["sh", "-c", "pnpm db:migrate:deploy"]

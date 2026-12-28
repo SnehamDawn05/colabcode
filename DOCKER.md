@@ -101,10 +101,10 @@ docker compose run --rm db-init pnpm db:seed
 
 ## Environment Variables Configuration
 
-Copy `.env.docker.example` to `.env` if you wish to override default ports or credentials:
+Copy `.env.example` to `.env` if you wish to override default ports or credentials:
 
 ```bash
-cp .env.docker.example .env
+cp .env.example .env
 ```
 
 Available variables:

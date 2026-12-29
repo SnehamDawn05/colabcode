@@ -198,103 +198,23 @@ export default function WorkspacePage() {
         console.error("Realtime connection error:", err.message);
       });
 
-      // Handle remote file changes (live typing / content updates)
-      socket.on("file_change", (data: { fileId: string; content: string }) => {
-      const { fileId, content } = data;
-      if (!fileId) return;
+      // Yjs handles live collaborative file edits; ignore legacy full-file file_change payloads
+      socket.on("file_save", (data: { fileId: string; content: string }) => {
+        const { fileId, content } = data;
+        if (!fileId) return;
 
-      setWorkspace((w) => {
-        if (!w) return w;
-        return {
-          ...w,
-          files: w.files.map((f) => (f.id === fileId ? { ...f, content } : f)),
-        };
+        setWorkspace((w) => {
+          if (!w) return w;
+          return {
+            ...w,
+            files: w.files.map((f) => (f.id === fileId ? { ...f, content } : f)),
+          };
+        });
+
+        setOpenTabs((tabs) =>
+          tabs.map((t) => (t.id === fileId ? { ...t, content } : t))
+        );
       });
-
-      setOpenTabs((tabs) =>
-        tabs.map((t) => (t.id === fileId ? { ...t, content } : t))
-      );
-
-      if (activeFileIdRef.current === fileId) {
-        editorValueRef.current = content;
-        const editor = monacoEditorRef.current;
-        if (editor) {
-          const model = editor.getModel();
-          if (model && model.getValue() !== content) {
-            isApplyingRemoteUpdateRef.current = true;
-            try {
-              const position = editor.getPosition();
-              const selections = editor.getSelections();
-
-              editor.executeEdits("remote", [
-                {
-                  range: model.getFullModelRange(),
-                  text: content,
-                  forceMoveMarkers: true,
-                },
-              ]);
-              editor.pushUndoStop();
-
-              if (position) editor.setPosition(position);
-              if (selections) editor.setSelections(selections);
-            } finally {
-              setTimeout(() => {
-                isApplyingRemoteUpdateRef.current = false;
-              }, 0);
-            }
-          }
-        }
-      }
-    });
-
-    // Handle remote file saves
-    socket.on("file_save", (data: { fileId: string; content: string }) => {
-      const { fileId, content } = data;
-      if (!fileId) return;
-
-      setWorkspace((w) => {
-        if (!w) return w;
-        return {
-          ...w,
-          files: w.files.map((f) => (f.id === fileId ? { ...f, content } : f)),
-        };
-      });
-
-      setOpenTabs((tabs) =>
-        tabs.map((t) => (t.id === fileId ? { ...t, content } : t))
-      );
-
-      if (activeFileIdRef.current === fileId) {
-        editorValueRef.current = content;
-        const editor = monacoEditorRef.current;
-        if (editor) {
-          const model = editor.getModel();
-          if (model && model.getValue() !== content) {
-            isApplyingRemoteUpdateRef.current = true;
-            try {
-              const position = editor.getPosition();
-              const selections = editor.getSelections();
-
-              editor.executeEdits("remote-save", [
-                {
-                  range: model.getFullModelRange(),
-                  text: content,
-                  forceMoveMarkers: true,
-                },
-              ]);
-              editor.pushUndoStop();
-
-              if (position) editor.setPosition(position);
-              if (selections) editor.setSelections(selections);
-            } finally {
-              setTimeout(() => {
-                isApplyingRemoteUpdateRef.current = false;
-              }, 0);
-            }
-          }
-        }
-      }
-    });
 
     // Handle remote file creation
     socket.on("file_create", (data: { file: File }) => {
@@ -399,18 +319,13 @@ export default function WorkspacePage() {
     };
   }, [workspaceId]);
 
-  // Handle local editor keystrokes and broadcast changes in real-time
+  // Keep local editor state in sync with merged Yjs content (Yjs handles live sync over Socket.IO)
   const handleEditorChange = (newVal: string) => {
     editorValueRef.current = newVal;
-
-    if (isApplyingRemoteUpdateRef.current) {
-      return;
-    }
 
     if (!activeFileId) return;
     const fileId = activeFileId;
 
-    // Keep local tabs and workspace in sync with current text
     setOpenTabs((tabs) =>
       tabs.map((t) => (t.id === fileId ? { ...t, content: newVal } : t))
     );
@@ -421,31 +336,6 @@ export default function WorkspacePage() {
         files: w.files.map((f) => (f.id === fileId ? { ...f, content: newVal } : f)),
       };
     });
-
-    // Broadcast file_change with a short 60ms throttle
-    const now = Date.now();
-    const THROTTLE_MS = 60;
-
-    const doBroadcast = () => {
-      lastBroadcastTimeRef.current = Date.now();
-      if (socketRef.current?.connected) {
-        socketRef.current.emit("file_change", {
-          workspaceId,
-          fileId,
-          content: newVal,
-        });
-      }
-    };
-
-    if (broadcastTimeoutRef.current) {
-      clearTimeout(broadcastTimeoutRef.current);
-    }
-
-    if (now - lastBroadcastTimeRef.current > THROTTLE_MS) {
-      doBroadcast();
-    } else {
-      broadcastTimeoutRef.current = setTimeout(doBroadcast, THROTTLE_MS);
-    }
   };
 
   const fetchWorkspace = useCallback(async () => {
@@ -1450,7 +1340,11 @@ export default function WorkspacePage() {
             >
               {activeFile ? (
                 <MonacoEditor
+                  key={activeFile.id}
                   path={`file-${activeFile.id}`}
+                  fileId={activeFile.id}
+                  socket={socketRef.current}
+                  isConnected={isConnected}
                   value={activeFile.content}
                   language={activeFile.language}
                   theme="vs-dark"

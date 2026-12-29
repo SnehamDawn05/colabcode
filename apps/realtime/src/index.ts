@@ -9,6 +9,7 @@ import {
   verifyRealtimeToken,
   type RealtimeTokenRole,
 } from "@colab-code/shared";
+import { WorkspaceRoomManager } from "./workspace-room.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
@@ -133,23 +134,8 @@ io.use(async (rawSocket, next) => {
   }
 });
 
-// Track active socket IDs per workspace
-const workspaces = new Map<string, Set<string>>();
-
-function addSocketToWorkspace(workspaceId: string, socketId: string) {
-  if (!workspaces.has(workspaceId)) {
-    workspaces.set(workspaceId, new Set());
-  }
-  workspaces.get(workspaceId)!.add(socketId);
-}
-
-function removeSocketFromWorkspace(workspaceId: string, socketId: string) {
-  const ws = workspaces.get(workspaceId);
-  if (ws) {
-    ws.delete(socketId);
-    if (ws.size === 0) workspaces.delete(workspaceId);
-  }
-}
+// Track active workspace rooms and their authoritative Yjs documents
+const roomManager = new WorkspaceRoomManager(prisma);
 
 function stripWorkspaceId(data: unknown): Record<string, unknown> {
   if (!data || typeof data !== "object") return {};
@@ -169,8 +155,9 @@ io.on("connection", (rawSocket) => {
   console.log(`Client connected: ${socket.id} (user=${userId}, workspace=${workspaceId}, role=${socket.data.role})`);
 
   // Join only the workspace authorized by the signed token
+  const wsRoom = roomManager.getOrCreate(workspaceId);
   socket.join(room);
-  addSocketToWorkspace(workspaceId, socket.id);
+  wsRoom.addSocket(socket.id);
 
   io.to(room).emit("user_joined", {
     userId,
@@ -217,17 +204,67 @@ io.on("connection", (rawSocket) => {
       return;
     }
     socket.join(room);
-    addSocketToWorkspace(workspaceId, socket.id);
+    wsRoom.addSocket(socket.id);
   });
 
   socket.on("leave_workspace", (requestedWorkspaceId?: string) => {
     if (requestedWorkspaceId && requestedWorkspaceId !== workspaceId) return;
     socket.leave(room);
-    removeSocketFromWorkspace(workspaceId, socket.id);
+    roomManager.removeSocket(workspaceId, socket.id);
     io.to(room).emit("user_left", {
       userId,
       timestamp: new Date(),
     });
+  });
+
+  // ── Yjs CRDT Synchronization ──────────────────────────────────
+  socket.on("yjs_sync_request", async (data: unknown) => {
+    const { fileId, stateVector } = stripWorkspaceId(data) as {
+      fileId?: unknown;
+      stateVector?: unknown;
+    };
+    if (typeof fileId !== "string" || !fileId) return;
+
+    try {
+      const update = await wsRoom.getSyncUpdate(fileId, stateVector);
+      if (!update) return;
+      socket.emit("yjs_sync_state", { fileId, update });
+    } catch (err) {
+      console.error(`Yjs sync request failed for file ${fileId}:`, err);
+    }
+  });
+
+  socket.on("yjs_update", async (data: unknown) => {
+    if (!isEditorOrOwner(socket.data.role)) {
+      socket.emit("permission_denied", {
+        event: "yjs_update",
+        error: "Viewers are not permitted to modify this workspace",
+      });
+      return;
+    }
+
+    const { fileId, update } = stripWorkspaceId(data) as {
+      fileId?: unknown;
+      update?: unknown;
+    };
+    if (typeof fileId !== "string" || !fileId) return;
+
+    try {
+      const normalized = await wsRoom.applyUpdate(fileId, update);
+      if (!normalized) return;
+      socket.to(room).emit("yjs_update", { fileId, update: normalized });
+    } catch (err) {
+      console.error(`Yjs update failed for file ${fileId}:`, err);
+    }
+  });
+
+  socket.on("yjs_awareness", (data: unknown) => {
+    const { fileId, update } = stripWorkspaceId(data) as {
+      fileId?: unknown;
+      update?: unknown;
+    };
+    if (typeof fileId !== "string" || !fileId || !update) return;
+    socket.to(room).emit("yjs_awareness", { fileId, update });
   });
 
   // ── Real-time File & Folder Mutations (OWNER / EDITOR only) ───
@@ -253,6 +290,9 @@ io.on("connection", (rawSocket) => {
         return;
       }
       const payload = stripWorkspaceId(data);
+      if (eventName === "file_delete" && typeof payload.fileId === "string") {
+        wsRoom.deleteFile(payload.fileId);
+      }
       socket.to(room).emit(eventName, payload);
     });
   }
@@ -273,7 +313,7 @@ io.on("connection", (rawSocket) => {
   socket.on("disconnect", () => {
     clearInterval(membershipTimer);
     console.log(`Client disconnected: ${socket.id} (user=${userId}, workspace=${workspaceId})`);
-    removeSocketFromWorkspace(workspaceId, socket.id);
+    roomManager.removeSocket(workspaceId, socket.id);
     io.to(room).emit("user_left", {
       userId,
       timestamp: new Date(),

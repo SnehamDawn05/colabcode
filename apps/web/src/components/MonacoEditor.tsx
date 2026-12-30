@@ -104,7 +104,17 @@ export function MonacoEditor({
     const doc = new Y.Doc();
     const yText = doc.getText("content");
     const awareness = new awarenessProtocol.Awareness(doc);
-    const persistence = new IndexeddbPersistence(`colabcode:file:${fileId}`, doc);
+
+    // Best-effort cleanup of legacy unversioned IndexedDB cache that may hold duplicated CRDT state
+    if (typeof indexedDB !== "undefined") {
+      try {
+        indexedDB.deleteDatabase(`colabcode:file:${fileId}`);
+      } catch {
+        // Ignore storage cleanup errors
+      }
+    }
+
+    const persistence = new IndexeddbPersistence(`colabcode:file:v2:${fileId}`, doc);
 
     // Seed local view with initial DB text only if offline and both server & IndexedDB haven't loaded yet
     persistence.whenSynced.then(() => {

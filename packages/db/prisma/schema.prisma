@@ -120,6 +120,7 @@ model File {
   id          String   @id @default(cuid())
   name        String
   content     String   @default("")
+  yjsState    Bytes?
   language    String   @default("javascript")
   workspaceId String
   folderId    String?

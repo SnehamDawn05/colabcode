@@ -166,12 +166,29 @@ export function MonacoEditor({
       }
     });
 
-    // Attach Socket.IO listeners for Yjs sync
-    const handleSyncState = (data: { fileId?: string; update?: unknown }) => {
+    // Attach Socket.IO listeners for bidirectional Yjs sync
+    const handleSyncState = (data: {
+      fileId?: string;
+      update?: unknown;
+      stateVector?: unknown;
+    }) => {
       if (data?.fileId !== fileId) return;
-      const update = toUint8Array(data.update);
-      if (!update || update.byteLength === 0) return;
-      Y.applyUpdate(doc, update, "remote");
+
+      const serverUpdate = toUint8Array(data.update);
+      if (serverUpdate && serverUpdate.byteLength > 0) {
+        Y.applyUpdate(doc, serverUpdate, "remote");
+      }
+
+      // Push back any offline/local CRDT updates the server doesn't have yet
+      const serverStateVector = toUint8Array(data.stateVector);
+      const activeSocket = socketRef.current;
+      if (!readOnlyRef.current && serverStateVector && activeSocket?.connected) {
+        const clientDiff = Y.encodeStateAsUpdate(doc, serverStateVector);
+        // Empty Yjs update is 2 bytes ([0, 0])
+        if (clientDiff.byteLength > 2) {
+          activeSocket.emit("yjs_update", { fileId, update: clientDiff });
+        }
+      }
     };
 
     const handleRemoteUpdate = (data: { fileId?: string; update?: unknown }) => {
@@ -201,9 +218,12 @@ export function MonacoEditor({
       socket.on("yjs_awareness", handleRemoteAwareness);
       socket.on("connect", requestSync);
 
-      if (socket.connected) {
-        requestSync();
-      }
+      // Wait for IndexedDB to load before exchanging state vectors so offline edits are included
+      persistence.whenSynced.then(() => {
+        if (!disposed && socket.connected) {
+          requestSync();
+        }
+      });
     }
 
     return () => {

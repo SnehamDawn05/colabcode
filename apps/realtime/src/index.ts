@@ -226,9 +226,13 @@ io.on("connection", (rawSocket) => {
     if (typeof fileId !== "string" || !fileId) return;
 
     try {
-      const update = await wsRoom.getSyncUpdate(fileId, stateVector);
-      if (!update) return;
-      socket.emit("yjs_sync_state", { fileId, update });
+      const syncState = await wsRoom.getSyncState(fileId, stateVector);
+      if (!syncState) return;
+      socket.emit("yjs_sync_state", {
+        fileId,
+        update: syncState.update,
+        stateVector: syncState.stateVector,
+      });
     } catch (err) {
       console.error(`Yjs sync request failed for file ${fileId}:`, err);
     }
